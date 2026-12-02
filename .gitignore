@@ -24,3 +24,5 @@ attachments/
 *.key
 test-accounts.json
 Cuentas-de-prueba.md
+
+!/docs/

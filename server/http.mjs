@@ -4,6 +4,7 @@ import path from 'node:path';
 import {randomUUID} from 'node:crypto';
 import {ApiError,fail,fields,email,passwordVerify,passwordHash,digest,token,publicUser} from './security.mjs';
 import {service,audit} from './service.mjs';
+import {createExchangeRateProvider,startDailyExchangeRefresh} from './exchange-rates.mjs';
 const lifetime=8*60*60*1000;
 const maxAttachmentBytes=10*1024*1024;
 async function readBody(req,limit,message){
@@ -15,7 +16,8 @@ async function readBody(req,limit,message){
 function attachmentHeader(req,key){
  try{return decodeURIComponent(req.headers[key]||'')}catch{fail(400,'Datos del adjunto inválidos.')}
 }
-export async function createApi({db,port=8091,staticRoot,publicOrigin}){
+export async function createApi({db,port=8091,staticRoot,exchangeFetch=fetch,exchangeNow,dailyExchangeRefresh=false,publicOrigin}={}){
+ const exchangeRate=createExchangeRateProvider({fetchImpl:exchangeFetch,now:exchangeNow});
  // publicOrigin: origen HTTPS publicado por el proxy inverso local (p. ej. Caddy). Sin él, solo loopback.
  const proxied=Boolean(publicOrigin),published=proxied?new URL(publicOrigin).origin:null;
  const clientIp=req=>{if(!proxied)return req.socket.remoteAddress;const hops=String(req.headers['x-forwarded-for']||'').split(',').map(v=>v.trim()).filter(Boolean);return hops.at(-1)||req.socket.remoteAddress};
@@ -31,13 +33,15 @@ export async function createApi({db,port=8091,staticRoot,publicOrigin}){
    if(req.headers.origin&&req.headers.origin!==origin||req.headers['sec-fetch-site']==='cross-site')fail(403,'Origen no permitido.');
    const url=new URL(req.url,origin);if(url.search)fail(400,'Esta API no acepta parámetros de consulta.');
    let route;try{route=decodeURIComponent(url.pathname).replace(/\/$/,'')||'/'}catch{fail(400,'Ruta inválida.');}
-   const assets={'/':'connected.html','/mobile-preview':'connected-mobile-preview.html','/mobile-app':'connected.html','/connected.js':'connected.js','/connected.css':'connected.css','/style.css':'style.css','/mobile.css':'mobile.css','/forja-icon.svg':'forja-icon.svg','/project-close-report.js':'project-close-report.js','/costs-report.js':'costs-report.js','/schedule-model.js':'schedule-model.js','/schedule-pdf.js':'schedule-pdf.js'};
-   if(staticRoot&&Object.hasOwn(assets,route)){
+   const assets={'/':'connected.html','/mobile-preview':'connected-mobile-preview.html','/mobile-app':'connected.html','/connected.js':'connected.js','/invoice-preview.js':'invoice-preview.js','/connected.css':'connected.css','/style.css':'style.css','/mobile.css':'mobile.css','/forja-icon.svg':'forja-icon.svg','/project-close-report.js':'project-close-report.js','/costs-report.js':'costs-report.js','/schedule-import-model.js':'schedule-import-model.js','/schedule-import.js':'schedule-import.js','/schedule-model.js':'schedule-model.js','/schedule-pdf.js':'schedule-pdf.js'};
+   const pdfAsset=/^\/pdfjs\/(?:pdf(?:\.worker)?\.min\.mjs|(?:cmaps|standard_fonts|wasm)\/[A-Za-z0-9_.-]+\.(?:bcmap|pfb|ttf|wasm|js))$/.test(route);
+   if(staticRoot&&(Object.hasOwn(assets,route)||pdfAsset)){
     if(!['GET','HEAD'].includes(req.method))fail(405,'Método no permitido.');
-    const file=assets[route],bytes=await readFile(path.join(staticRoot,file));
-    const types={'.html':'text/html; charset=utf-8','.js':'text/javascript; charset=utf-8','.css':'text/css; charset=utf-8','.svg':'image/svg+xml'};
-    res.setHeader('Content-Type',types[path.extname(file)]);res.setHeader('Content-Length',bytes.length);
-    res.setHeader('Content-Security-Policy',"default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' blob: data:; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'");
+    const file=pdfAsset?route.slice(1):assets[route];let bytes;
+    try{bytes=await readFile(path.join(staticRoot,file))}catch(error){if(error.code==='ENOENT')fail(404,'Recurso no encontrado.');throw error}
+    const types={'.html':'text/html; charset=utf-8','.js':'text/javascript; charset=utf-8','.css':'text/css; charset=utf-8','.svg':'image/svg+xml','.mjs':'text/javascript; charset=utf-8','.wasm':'application/wasm','.bcmap':'application/octet-stream','.pfb':'application/octet-stream','.ttf':'font/ttf'};
+    res.setHeader('Content-Type',types[path.extname(file)]||'application/octet-stream');res.setHeader('Content-Length',bytes.length);
+    res.setHeader('Content-Security-Policy',"default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' blob: https://fonts.gstatic.com; worker-src 'self'; img-src 'self' blob: data:; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'");
     // Only this alias may appear inside the same-origin phone preview; the main app and API remain unframeable.
     if(route==='/mobile-app')res.setHeader('Content-Security-Policy',res.getHeader('Content-Security-Policy').replace("frame-ancestors 'none'","frame-ancestors 'self'"));
     res.writeHead(200);res.end(req.method==='HEAD'?undefined:bytes);return;
@@ -72,8 +76,10 @@ export async function createApi({db,port=8091,staticRoot,publicOrigin}){
     if(req.method!=='GET'&&(typeof req.headers['x-csrf-token']!=='string'||digest(req.headers['x-csrf-token'])!==row.csrf_hash))fail(403,'Token CSRF inválido.');
     if(route==='/api/me'&&req.method==='GET')return {user:publicUser(row),csrf_token:digest('csrf:'+raw),expires_at:row.expires_at};
     if(route==='/api/logout'&&req.method==='POST'){fields(body,[]);await tx.query('DELETE FROM sessions WHERE token_hash=?',[digest(raw)]);await audit(tx,row,'session.revoked','user',row.id);return {signed_out:true}}
+    if(req.method==='GET'&&/^\/api\/exchange-rates\/USD\/\d{4}-\d{2}-\d{2}$/.test(route))return {exchangeDate:route.split('/').at(-1)};
     return service(tx,row,req.method,route,body);
    });
+   if(result.exchangeDate){send(200,await exchangeRate(db,result.exchangeDate));return;}
    if(req.method==='GET'&&attachmentRoute.test(route.slice(0,route.lastIndexOf('/')))){
     const {name,media_type,content}=result;
     const encoded=encodeURIComponent(name).replace(/['()*]/g,c=>'%'+c.charCodeAt(0).toString(16));
@@ -87,5 +93,6 @@ export async function createApi({db,port=8091,staticRoot,publicOrigin}){
  });
  server.requestTimeout=30000;server.headersTimeout=10000;server.maxHeadersCount=40;
  await new Promise((resolve,reject)=>{server.once('error',reject);server.listen(port,'127.0.0.1',resolve)});
- return {server,url:published||'http://127.0.0.1:'+server.address().port,close:async()=>{server.closeIdleConnections();await new Promise((resolve,reject)=>server.close(e=>e?reject(e):resolve()))}};
+ const dailyRefresh=dailyExchangeRefresh?startDailyExchangeRefresh({db,lookup:exchangeRate,now:exchangeNow}):null;
+ return {server,url:published||'http://127.0.0.1:'+server.address().port,close:async()=>{await dailyRefresh?.stop();server.closeIdleConnections();await new Promise((resolve,reject)=>server.close(e=>e?reject(e):resolve()))}};
 }

@@ -1,6 +1,6 @@
 {
   "name": "gestion-proyectos-backend",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "private": true,
   "description": "API local de gestión de proyectos con roles y autorizaciones",
   "engines": {
@@ -11,7 +11,8 @@
     "check": "node scripts/check.mjs",
     "bootstrap": "node server/bootstrap.mjs",
     "demo": "node server/demo.mjs",
-    "test": "node --test scripts/test-backend.mjs",
-    "test:connected": "node --test scripts/test-connected.mjs"
+    "test": "node --test scripts/test-backend.mjs scripts/test-exchange-rates.mjs scripts/test-supplier-assignees.mjs scripts/test-proxy.mjs",
+    "test:connected": "node --test scripts/test-connected.mjs scripts/test-schedule-import.mjs",
+    "test:all": "node --test scripts/test-backend.mjs scripts/test-exchange-rates.mjs scripts/test-supplier-assignees.mjs scripts/test-connected.mjs scripts/test-schedule-import.mjs scripts/test-proxy.mjs"
   }
 }

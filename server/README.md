@@ -1,5 +1,3 @@
-> Este backend está separado del frontend. Consultar primero el README de la raíz para configurar FRONTEND_DIR y el directorio de estado externo.
-
 # Backend local de gestión de proyectos
 
 Esta etapa es una API de desarrollo, no un despliegue de producción. La aplicación original en el puerto 8090 sigue usando su almacenamiento del navegador. La interfaz conectada se sirve desde el mismo origen que la API y requiere iniciar sesión. No se migran datos ni se cambian los permisos de los registros originales. Los controles descritos aquí se aplican a los endpoints del backend.
@@ -15,7 +13,7 @@ node server/start.mjs
 
 La interfaz conectada y la API escuchan exclusivamente en `http://127.0.0.1:8091`. La aplicación original continúa separada en el puerto 8090. El endpoint `/health` comprueba disponibilidad. No se habilita CORS entre ambos servidores: las solicitudes de la interfaz conectada usan el mismo origen. El backend rechaza `NODE_ENV=production` hasta completar las decisiones de TI.
 
-La base SQLite se crea fuera del repositorio, en `BACKEND_STATE_DIR/development/development.sqlite` respecto de la raíz de la aplicación. No se agregan cuentas, contraseñas, proyectos ni documentos de ejemplo. Las pruebas usan bases en memoria y una carpeta temporal del sistema que se limpia al finalizar.
+La base SQLite se crea fuera del repositorio, en `../../work/backend/development.sqlite` respecto de la raíz de la aplicación. No se agregan cuentas, contraseñas, proyectos ni documentos de ejemplo. Las pruebas usan bases en memoria y una carpeta temporal del sistema que se limpia al finalizar.
 
 ## Primer administrador
 
@@ -27,7 +25,7 @@ Para probar sin importar ni modificar los registros existentes:
 node server/demo.mjs
 ```
 
-Abrir `http://127.0.0.1:8092/` o `http://127.0.0.1:8092/mobile-preview`. Esta instancia usa exclusivamente `BACKEND_STATE_DIR/demo/demo.sqlite`, fuera del repositorio. Genera tres cuentas de prueba (administrador, responsable y consulta) con contraseñas aleatorias. Los accesos se entregan en `BACKEND_STATE_DIR/demo/Cuentas-de-prueba.md`, también fuera del repositorio. No copiar ese archivo a Git ni reutilizar las claves. Al reiniciar se conservan las cuentas y los cambios de la demostración; no se vuelve a sembrar una base existente.
+Abrir `http://127.0.0.1:8092/`. Esta instancia usa exclusivamente `../../work/backend-demo/demo.sqlite`, fuera del repositorio. Genera tres cuentas de prueba (administrador, responsable y consulta) con contraseñas aleatorias. Los accesos se entregan en `../Cuentas-de-prueba.md`, también fuera del repositorio. No copiar ese archivo a Git ni reutilizar las claves. Al reiniciar se conservan las cuentas y los cambios de la demostración; no se vuelve a sembrar una base existente.
 
 La interfaz conectada usa cookies de sesión y CSRF con la API en el mismo origen. No guarda una copia de los proyectos en localStorage ni IndexedDB. Abrir varias pestañas del mismo navegador comparte la sesión: cerrar sesión antes de probar otro perfil. Para sesiones simultáneas independientes usar perfiles de navegador separados.
 

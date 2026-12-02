@@ -1,3 +1,5 @@
+> Actualización 2026-12-02: ver [cambios e instrucciones](docs/ACTUALIZACION-2026-12-02.md). Esta guía de actualización prevalece sobre las limitaciones anteriores que ya se resolvieron.
+
 # Gestión de proyectos - backend
 
 API de desarrollo con Node.js 24+, SQLite local y adaptador PostgreSQL. Contiene usuarios, sesiones, los tres roles acordados, proyectos, tareas, solicitudes de creación y eliminación, cronogramas, costos, snapshots de cierre y auditoría. No incluye el frontend: se mantiene en su propio repositorio.

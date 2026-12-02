@@ -4,7 +4,8 @@ import assert from 'node:assert/strict';
 import {mkdtemp,rm} from 'node:fs/promises';
 import path from 'node:path';
 import os from 'node:os';
-import {pathToFileURL} from 'node:url';
+import {fileURLToPath,pathToFileURL} from 'node:url';
+const {default:closeReport}=await import(pathToFileURL(path.join(await frontendDirectory(true),'project-close-report.js')).href);
 import {prepareDemo} from '../server/demo.mjs';
 import {createApi} from '../server/http.mjs';
 test('Aplicación conectada: archivos públicos acotados, cuentas ficticias y persistencia',async t=>{
@@ -16,7 +17,8 @@ test('Aplicación conectada: archivos públicos acotados, cuentas ficticias y pe
    const r=await fetch(api.url+'/');assert.equal(r.status,200);assert.match(r.headers.get('content-type'),/text\/html/);assert.match(r.headers.get('content-security-policy'),/script-src 'self'/);
    const html=await r.text();for(const a of demo.accounts)assert(!html.includes(a.password));
    assert(html.includes('connected.js'));assert(html.includes('login-form'));
-   for(const asset of ['/connected.js','/connected.css','/style.css','/forja-icon.svg','/costs-report.js','/project-close-report.js']){const response=await fetch(api.url+asset);assert.equal(response.status,200,asset)}
+   assert(html.includes('invoice-preview'));assert(html.includes('invoice-preview.js'));assert.match(r.headers.get('content-security-policy'),/worker-src 'self'/);
+   for(const asset of ['/connected.js','/invoice-preview.js','/connected.css','/style.css','/forja-icon.svg','/costs-report.js','/project-close-report.js','/pdfjs/pdf.min.mjs','/pdfjs/pdf.worker.min.mjs','/pdfjs/standard_fonts/FoxitSerif.pfb']){const response=await fetch(api.url+asset);assert.equal(response.status,200,asset)}
    const head=await fetch(api.url+'/',{method:'HEAD'});assert.equal(head.status,200);assert.equal(await head.text(),'');
   });
   await t.test('Vista móvil enmarcada solo dentro del mismo origen',async()=>{
@@ -43,7 +45,6 @@ test('Aplicación conectada: archivos públicos acotados, cuentas ficticias y pe
    const costsUrl=api.url+'/api/projects/'+id+'/costs',filesUrl=costsUrl+'/attachments';
    const costRecord=await (await fetch(costsUrl,{headers:{cookie:session.cookie}})).json();
    const expenseId=costRecord.payload.expenses[0].id;
-   const {default:closeReport}=await import(pathToFileURL(path.join(await frontendDirectory(true),'project-close-report.js')));
    proof=Buffer.from(closeReport.projectClosePDF({id,name:'Prueba'},[{name:'Tarea',status:'done'}]));
    const filename='Factura número 01.pdf';
    const upload=(actor,bytes=proof,changes={})=>fetch(filesUrl,{method:'POST',headers:{
@@ -68,6 +69,16 @@ test('Aplicación conectada: archivos públicos acotados, cuentas ficticias y pe
    assert.deepEqual(Buffer.from(await download.arrayBuffer()),proof);
    const listed=await (await fetch(costsUrl,{headers:{cookie:reader.cookie}})).json();
    assert.deepEqual(listed.attachments,[metadata]);
+   const editedPayload=structuredClone(listed.payload);
+   Object.assign(editedPayload.expenses[0],{concept:'Gasto corregido',supplier:'Proveedor corregido',amount:700000,status:'Pagado',date:'2026-12-02',invoice:'FACT-EDITADA',notes:'Corrección de prueba'});
+   const editResponse=await fetch(costsUrl,{method:'PUT',headers:{cookie:manager.cookie,'x-csrf-token':manager.csrf,'content-type':'application/json'},body:JSON.stringify({version:listed.version,payload:editedPayload})});
+   assert.equal(editResponse.status,200);
+   const corrected=await (await fetch(costsUrl,{headers:{cookie:reader.cookie}})).json();
+   assert.deepEqual(corrected.payload.expenses,editedPayload.expenses);
+   assert.deepEqual(corrected.attachments,[metadata]);
+   const preservedFile=await fetch(fileUrl,{headers:{cookie:reader.cookie}});
+   assert.deepEqual(Buffer.from(await preservedFile.arrayBuffer()),proof);
+   listed.version=corrected.version;
    const removeExpense=await fetch(costsUrl,{method:'PUT',headers:{cookie:session.cookie,'x-csrf-token':session.csrf,'content-type':'application/json'},body:JSON.stringify({version:listed.version,payload:{...listed.payload,expenses:[]}})});
    assert.equal(removeExpense.status,409);
   });

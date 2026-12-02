@@ -38,7 +38,7 @@ if(process.argv[1]&&import.meta.url===pathToFileURL(path.resolve(process.argv[1]
  const accessFile=path.join(directory,'Cuentas-de-prueba.md');
  await writeFile(accessFile,'# Accesos locales de prueba\n\nAplicación: http://127.0.0.1:8092/\n\nSolo datos ficticios. Estas claves son exclusivas de la demostración local; no reutilizarlas en producción.\n\n'+accounts.map(a=>'## '+a.name+'\n\nCorreo: `'+a.email+'`\n\nContraseña: `'+a.password+'`\n').join('\n')+'\nCerrá sesión antes de entrar con otro perfil. Las pestañas del mismo navegador comparten sesión.\n',{mode:0o600});
  const port=Number(process.env.DEMO_PORT||8092);if(!Number.isInteger(port)||port<1||port>65535)throw Error('Puerto inválido.');
- const api=await createApi({db,port,staticRoot:await frontendDirectory(true)});
+ const api=await createApi({db,port,dailyExchangeRefresh:true,staticRoot:await frontendDirectory(true)});
  console.log('Aplicación conectada de prueba:',api.url,'| Credenciales locales:',accessFile);
  for(const signal of ['SIGINT','SIGTERM'])process.once(signal,async()=>{await api.close();await db.close();process.exit(0)});
 }
